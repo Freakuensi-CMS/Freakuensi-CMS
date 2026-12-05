@@ -1,6 +1,6 @@
 {
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://freakuensi-backend.vercel.app/api/:path*" },
-    { "source": "/files/:path*", "destination": "https://freakuensi-backend.vercel.app/files/:path*" }
+    { "source": "/api/:path*", "destination": "https://freakuensi-backend-a4s3s9qi2-putee.vercel.app/api/:path*" },
+    { "source": "/files/:path*", "destination": "https://freakuensi-backend-a4s3s9qi2-putee.vercel.app/files/:path*" }
   ]
 }
