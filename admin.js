@@ -100,6 +100,7 @@
       ...Object.entries(schema.resources).map(([k, r]) => [k, r.label]),
       ['produk', 'Store · Produk'],
       ['pesanan', 'Store · Pesanan'],
+      ['statistik', 'Pengunjung & akun Google'],
       ['profil', 'Profil'],
       ['audit', 'Log aktivitas'],
       ['akun', 'Akun & keamanan']
@@ -118,6 +119,7 @@
     $('#add2').hidden = true;
     if (key === 'produk') return renderProduk();
     if (key === 'pesanan') return renderPesanan();
+    if (key === 'statistik') return renderStatistik();
     if (key === 'profil') return renderProfil();
     if (key === 'audit') return renderAudit();
     if (key === 'akun') return renderAkun();
@@ -609,7 +611,8 @@
     login_ok: 'Login berhasil', login_gagal: 'Login gagal', login_terkunci: 'Login saat akun dikunci',
     logout: 'Keluar', logout_semua: 'Keluar dari semua perangkat', ganti_password: 'Ganti password',
     ganti_password_gagal: 'Ganti password gagal', tambah: 'Tambah data', ubah: 'Ubah data',
-    hapus: 'Hapus data', urutkan: 'Urutkan ulang', ubah_profil: 'Ubah profil', unggah_epub: 'Unggah EPUB', hapus_epub: 'Hapus EPUB', ubah_pesanan: 'Ubah status pesanan'
+    hapus: 'Hapus data', urutkan: 'Urutkan ulang', ubah_profil: 'Ubah profil', unggah_epub: 'Unggah EPUB', hapus_epub: 'Hapus EPUB', ubah_pesanan: 'Ubah status pesanan',
+    ubah_pengaturan_statistik: 'Ubah tampilan statistik', abaikan_pengunjung: 'Abaikan pengunjung (uji)', hitung_pengunjung: 'Hitung lagi pengunjung', reset_statistik: 'Hapus data kunjungan'
   };
   async function renderAudit() {
     $('#title').textContent = 'Log aktivitas';
@@ -625,6 +628,122 @@
     $('#content').replaceChildren(
       el('p', { class: 'muted' }, '200 aktivitas terakhir. Kalau ada "Login gagal" atau IP yang tidak kamu kenal, segera ganti password.'),
       el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, head), el('tbody', {}, body))));
+  }
+
+  /* ---------- Pengunjung & akun Google ---------- */
+  const angka = (n) => Number(n || 0).toLocaleString('id-ID');
+  const wkt = (v) => (v ? new Date(v).toLocaleString('id-ID') : '—');
+  let statTab = 'pengguna', statQ = '', statHal = 1, statJenis = 'semua';
+
+  async function renderStatistik() {
+    $('#title').textContent = 'Pengunjung & akun Google';
+    $('#add').hidden = true;
+    let r;
+    try { r = await api('GET', '/admin/statistik'); } catch (err) { return toast(err.message, true); }
+    if (view !== 'statistik') return;
+
+    const tile = (n, label, ket) => el('div', { class: 'stat-tile' }, el('b', {}, angka(n)), el('span', {}, label), ket ? el('small', { class: 'muted' }, ket) : null);
+    const maks = Math.max(1, ...r.harian.map((h) => h.unik));
+    const grafik = el('div', { class: 'stat-chart', role: 'img', 'aria-label': 'Pengunjung unik per hari, 14 hari terakhir' },
+      r.harian.length
+        ? r.harian.map((h) => el('div', { class: 'stat-col', title: `${h.tanggal}: ${h.unik} pengunjung unik, ${h.kunjungan} kunjungan` },
+          el('i', { style: `height:${Math.max(6, Math.round((h.unik / maks) * 100))}%` }), el('small', {}, h.tanggal.slice(8))))
+        : el('p', { class: 'muted' }, 'Belum ada data kunjungan.'));
+
+    // pengaturan tampilan di beranda
+    const cb = el('input', { type: 'checkbox', name: 'tampil', checked: r.pengaturan.tampil });
+    const amb = el('input', { type: 'number', name: 'ambang', min: 0, max: 1000000, step: 1, value: r.pengaturan.ambang });
+    const pesan = el('p', { class: 'form-error', role: 'alert' });
+    const form = el('form', { class: 'stack panel-lebar' },
+      el('h3', {}, 'Tampilan di beranda'),
+      el('p', { class: 'muted' }, 'Angka di beranda selalu hasil hitungan sebenarnya. Kamu hanya bisa memilih kapan angka itu mulai ditampilkan: misalnya menunggu sampai pengunjung cukup banyak, supaya angka kecil tidak tampil.'),
+      el('label', { class: 'inline' }, cb, ' Tampilkan penghitung pengunjung di beranda'),
+      el('label', {}, 'Tampilkan setelah jumlah pengunjung mencapai (0 = langsung tampil)', amb),
+      el('p', { class: 'muted' }, `Sekarang: ${angka(r.pengunjung.total)} pengunjung. ${r.pengaturan.tampil && r.pengunjung.total >= r.pengaturan.ambang ? 'Penghitung SEDANG tampil di beranda.' : 'Penghitung TIDAK tampil di beranda.'}`),
+      pesan, el('div', {}, el('button', { class: 'btn primary', type: 'submit' }, 'Simpan')));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); pesan.textContent = '';
+      const nilai = Number(amb.value);
+      try { await api('PUT', '/admin/statistik/pengaturan', { tampil: cb.checked, ambang: nilai }); toast('Pengaturan tersimpan'); renderStatistik(); }
+      catch (err) { pesan.textContent = err.errors?.ambang || err.message; }
+    });
+
+    const tabBtn = (k, label) => el('button', { type: 'button', class: 'btn small' + (statTab === k ? ' primary' : ''), onclick: () => { statTab = k; statHal = 1; statQ = ''; statJenis = 'semua'; renderStatistik(); } }, label);
+    const daftar = el('div', { class: 'stack' });
+
+    const reset = el('div', { class: 'stack panel-lebar' },
+      el('h3', {}, 'Bersihkan data kunjungan'),
+      el('p', { class: 'muted' }, 'Menghapus seluruh hitungan pengunjung (mis. setelah masa uji) sehingga hitungan mulai dari nol. Akun Google dan data baca pengguna TIDAK ikut terhapus. Tindakan ini tidak bisa dibatalkan.'),
+      el('div', {}, el('button', {
+        class: 'btn danger', type: 'button',
+        onclick: async () => {
+          const k = prompt('Ketik HAPUS untuk menghapus semua data kunjungan:');
+          if (k === null) return;
+          try { const d = await api('POST', '/admin/statistik/reset', { konfirmasi: k.trim() }); toast(`${angka(d.dihapus)} data pengunjung dihapus`); renderStatistik(); }
+          catch (err) { toast(err.message, true); }
+        }
+      }, 'Hapus data kunjungan')));
+
+    $('#content').replaceChildren(
+      el('div', { class: 'stat-grid' },
+        tile(r.pengunjung.total, 'pengunjung unik', r.pengunjung.sejak ? 'sejak ' + new Date(r.pengunjung.sejak).toLocaleDateString('id-ID') : ''),
+        tile(r.pengunjung.online, 'sedang online', `aktif dalam ${Math.round(r.pengunjung.jendelaOnlineDetik / 60 * 10) / 10} menit terakhir`),
+        tile(r.akun.total, 'akun Google', `${angka(r.akun.aktif7)} aktif 7 hari terakhir`),
+        tile(r.pengunjung.belumLogin, 'pengunjung belum login', 'belum masuk dengan Google')),
+      el('h3', {}, 'Pengunjung unik per hari (14 hari)'), grafik,
+      form,
+      el('div', { class: 'toolbar' }, tabBtn('pengguna', 'Akun Google'), tabBtn('pengunjung', 'Semua pengunjung')),
+      daftar, reset);
+    isiDaftarStatistik(daftar);
+  }
+
+  async function isiDaftarStatistik(wadah) {
+    const jenis = statTab === 'pengguna' ? null : statJenis;
+    const url = statTab === 'pengguna'
+      ? `/admin/statistik/pengguna?hal=${statHal}&q=${encodeURIComponent(statQ)}`
+      : `/admin/statistik/pengunjung?hal=${statHal}&q=${encodeURIComponent(statQ)}&jenis=${jenis}`;
+    let d;
+    try { d = await api('GET', url); } catch (err) { return toast(err.message, true); }
+    if (view !== 'statistik') return;
+
+    const cari = el('input', { type: 'search', placeholder: 'Cari nama atau email…', value: statQ, 'aria-label': 'Cari' });
+    cari.addEventListener('keydown', (e) => { if (e.key === 'Enter') { statQ = cari.value.trim(); statHal = 1; isiDaftarStatistik(wadah); } });
+    const alat = el('div', { class: 'toolbar' }, cari);
+    if (statTab === 'pengunjung') {
+      const sel = el('select', { 'aria-label': 'Jenis pengunjung', onchange: (e) => { statJenis = e.target.value; statHal = 1; isiDaftarStatistik(wadah); } },
+        el('option', { value: 'semua' }, 'Semua'), el('option', { value: 'login' }, 'Sudah login Google'), el('option', { value: 'anonim' }, 'Belum login'));
+      sel.value = statJenis; alat.append(sel);
+    }
+    alat.append(el('span', { class: 'muted' }, `${angka(d.total)} data`));
+
+    let tabel;
+    if (statTab === 'pengguna') {
+      tabel = el('table', {},
+        el('thead', {}, el('tr', {}, ['Akun', 'Bergabung', 'Login terakhir', 'Login', 'Hari baca', 'Buku tamat / dimulai', 'Pesanan'].map((t) => el('th', {}, t)))),
+        el('tbody', {}, d.data.map((u) => el('tr', {},
+          el('td', { class: 'title-cell' }, u.nama || '—', el('br'), el('small', { class: 'muted' }, u.email)),
+          el('td', {}, wkt(u.dibuat_pada)), el('td', {}, wkt(u.login_terakhir)), el('td', {}, angka(u.jumlah_login)),
+          el('td', {}, angka(u.hari_membaca)), el('td', {}, `${u.buku_selesai} / ${u.buku_dimulai}`), el('td', {}, angka(u.jumlah_pesanan))))));
+    } else {
+      tabel = el('table', {},
+        el('thead', {}, el('tr', {}, ['Pengunjung', 'Pertama dilihat', 'Terakhir dilihat', 'Kunjungan', 'Status', ''].map((t) => el('th', {}, t)))),
+        el('tbody', {}, d.data.map((v) => el('tr', { class: v.diabaikan ? 'redup' : '' },
+          el('td', { class: 'title-cell' }, v.email ? [v.nama || '—', el('br'), el('small', { class: 'muted' }, v.email)] : el('span', { class: 'muted' }, `Anonim #${v.id}`)),
+          el('td', {}, wkt(v.pertama_dilihat)), el('td', {}, wkt(v.terakhir_dilihat)), el('td', {}, angka(v.jumlah_kunjungan)),
+          el('td', {}, v.diabaikan ? el('span', { class: 'badge off' }, 'tidak dihitung') : v.online ? el('span', { class: 'badge st-selesai' }, 'online') : el('span', { class: 'badge' }, 'offline')),
+          el('td', { class: 'actions' }, el('button', {
+            class: 'btn small', type: 'button', title: 'Tandai sebagai perangkat uji/internal agar tidak ikut dihitung',
+            onclick: async () => {
+              try { await api('PATCH', `/admin/statistik/pengunjung/${v.id}`, { diabaikan: !v.diabaikan }); toast(v.diabaikan ? 'Dihitung lagi' : 'Tidak lagi dihitung'); renderStatistik(); }
+              catch (err) { toast(err.message, true); }
+            }
+          }, v.diabaikan ? 'Hitung lagi' : 'Abaikan (uji)'))))));
+    }
+    const nav = el('div', { class: 'toolbar' },
+      el('button', { class: 'btn small', type: 'button', disabled: d.halaman <= 1, onclick: () => { statHal--; isiDaftarStatistik(wadah); } }, '← Sebelumnya'),
+      el('span', { class: 'muted' }, `Halaman ${d.halaman} / ${d.jumlahHalaman}`),
+      el('button', { class: 'btn small', type: 'button', disabled: d.halaman >= d.jumlahHalaman, onclick: () => { statHal++; isiDaftarStatistik(wadah); } }, 'Berikutnya →'));
+    wadah.replaceChildren(alat, d.data.length ? el('div', { class: 'table-wrap' }, tabel) : el('p', { class: 'empty muted' }, 'Belum ada data.'), nav);
   }
 
   /* ---------- Akun ---------- */
