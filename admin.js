@@ -719,11 +719,38 @@
     let tabel;
     if (statTab === 'pengguna') {
       tabel = el('table', {},
-        el('thead', {}, el('tr', {}, ['Akun', 'Bergabung', 'Login terakhir', 'Login', 'Hari baca', 'Buku tamat / dimulai', 'Pesanan'].map((t) => el('th', {}, t)))),
+        el('thead', {}, el('tr', {}, ['Akun', 'Username', 'Email', 'Bergabung', 'Login terakhir', 'Login', 'Hari baca', 'Buku tamat / dimulai', 'Pesanan', 'Aksi'].map((t) => el('th', {}, t)))),
         el('tbody', {}, d.data.map((u) => el('tr', {},
-          el('td', { class: 'title-cell' }, u.nama || '—', el('br'), el('small', { class: 'muted' }, u.email)),
-          el('td', {}, wkt(u.dibuat_pada)), el('td', {}, wkt(u.login_terakhir)), el('td', {}, angka(u.jumlah_login)),
-          el('td', {}, angka(u.hari_membaca)), el('td', {}, `${u.buku_selesai} / ${u.buku_dimulai}`), el('td', {}, angka(u.jumlah_pesanan))))));
+          el('td', { class: 'title-cell' }, u.nama || '—', el('br'), el('small', { class: 'muted' }, u.username || '—')),
+          el('td', {}, u.username || '—'),
+          el('td', {}, u.email),
+          el('td', {}, wkt(u.dibuat_pada)),
+          el('td', {}, wkt(u.login_terakhir)),
+          el('td', {}, angka(u.jumlah_login)),
+          el('td', {}, angka(u.hari_membaca)),
+          el('td', {}, `${u.buku_selesai} / ${u.buku_dimulai}`),
+          el('td', {}, angka(u.jumlah_pesanan)),
+          el('td', { class: 'actions' },
+            el('button', { class: 'btn small', type: 'button', title: 'Reset sandi pengguna ini',
+              onclick: async () => {
+                const baru = prompt(`Masukkan sandi baru untuk "${u.nama || u.email}" (min. 8 karakter):`);
+                if (baru === null) return;
+                try {
+                  await api('PATCH', `/admin/statistik/pengguna/${u.id}/password`, { sandi: baru });
+                  toast('Sandi diganti');
+                } catch (err) { toast(err.message, true); }
+              }
+            }, 'Reset sandi'),
+            el('button', { class: 'btn small danger', type: 'button', title: 'Hapus pengguna ini dan seluruh data bacanya',
+              onclick: async () => {
+                if (!confirm(`Hapus pengguna "${u.nama || u.email}"? Data baca miliknya akan ikut terhapus; riwayat pesanan tetap ada.`)) return;
+                try {
+                  await api('DELETE', `/admin/statistik/pengguna/${u.id}`);
+                  toast('Pengguna dihapus');
+                  renderStatistik();
+                } catch (err) { toast(err.message, true); }
+              }
+            }, 'Hapus'))))));
     } else {
       tabel = el('table', {},
         el('thead', {}, el('tr', {}, ['Pengunjung', 'Pertama dilihat', 'Terakhir dilihat', 'Kunjungan', 'Status', ''].map((t) => el('th', {}, t)))),
